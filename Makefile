@@ -1,36 +1,35 @@
-ENVTEST_K8S_VERSION = 1.26.1
-
 BASEPATH := $(abspath $(lastword $(MAKEFILE_LIST)))
 BASEDIR := $(dir $(BASEPATH))
 
 .PHONY: test
 test: envtest
-	@KUBEBUILDER_ASSETS=$(BASEDIR)/envtest/current go test ./pkg/...
+	@KUBEBUILDER_ASSETS=$(BASEDIR)/envtest/k8s/current go test ./pkg/...
+
+## Location to install dependencies to
+LOCALBIN ?= $(shell pwd)/bin
+$(LOCALBIN):
+	mkdir -p $(LOCALBIN)
+
+.PHONY: setup-envtest
+setup-envtest: $(LOCALBIN) ## Install setup-envtest
+	@go mod download sigs.k8s.io/controller-runtime/tools/setup-envtest && \
+	VERSION=$$(go list -m -f '{{.Version}}' sigs.k8s.io/controller-runtime/tools/setup-envtest) && \
+	if [ ! -L $(LOCALBIN)/setup-envtest ] || [ "$$(readlink $(LOCALBIN)/setup-envtest)" != "setup-envtest-$$VERSION" ]; then \
+	echo "Installing setup-envtest $$VERSION" && \
+	rm -f $(LOCALBIN)/setup-envtest && \
+	GOBIN=$(LOCALBIN) go install $$(go list -m -f '{{.Dir}}' sigs.k8s.io/controller-runtime/tools/setup-envtest) && \
+	mv $(LOCALBIN)/setup-envtest $(LOCALBIN)/setup-envtest-$$VERSION && \
+	ln -s setup-envtest-$$VERSION $(LOCALBIN)/setup-envtest; \
+	fi
 
 .PHONY: envtest
-envtest: setupenvtest
-	@$(SETUPENVTEST) use --bin-dir $(BASEDIR)/envtest $(ENVTEST_K8S_VERSION)
-	@ENVTESTDIR=$$($(SETUPENVTEST) use --bin-dir $(BASEDIR)/envtest $(ENVTEST_K8S_VERSION) -p path) ;\
-	chmod -R u+w $$ENVTESTDIR ;\
-	rm -f $(BASEDIR)/envtest/current ;\
-	ln -s $$ENVTESTDIR $(BASEDIR)/envtest/current
-
-SETUPENVTEST = $(BASEDIR)/bin/setup-envtest
-.PHONY: setupenvtest
-setupenvtest:
-	$(call go-install-tool,$(SETUPENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest@latest)
-
-define go-install-tool
-@[ -f $(1) ] || { \
-set -e ;\
-TMP_DIR=$$(mktemp -d) ;\
-cd $$TMP_DIR ;\
-go mod init tmp ;\
-echo "Downloading $(2)" ;\
-GOBIN=$(BASEDIR)/bin go install $(2) ;\
-rm -rf $$TMP_DIR ;\
-}
-endef
+envtest: setup-envtest ## Install envtest binaries
+	@K8S_VERSION=$$(go list -m -f '1{{slice .Version 2}}' k8s.io/api) && \
+	ENVTESTDIR=$$($(LOCALBIN)/setup-envtest use "<=$$K8S_VERSION!" --bin-dir $(BASEDIR)/envtest -p path) && \
+	echo "Using envtest Kubernetes version: $$(basename $$ENVTESTDIR)" && \
+	chmod -R u+w $$ENVTESTDIR && \
+	rm -f $(BASEDIR)/envtest/k8s/current && \
+	ln -s $$ENVTESTDIR $(BASEDIR)/envtest/k8s/current
 
 # Set the year for SPDX header updates (default: current year)
 YEAR ?= $(shell date +%Y)

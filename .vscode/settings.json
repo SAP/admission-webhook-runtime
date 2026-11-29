@@ -1,5 +1,5 @@
 {
   "go.testEnvVars": {
-    "KUBEBUILDER_ASSETS": "${workspaceFolder}/envtest/current"
+    "KUBEBUILDER_ASSETS": "${workspaceFolder}/envtest/k8s/current"
   }
 }
